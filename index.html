@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCoR CPGRAMS Daily Report</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <!-- Local vendor libs (works offline / anywhere). CDN is fallback if local files missing. -->
+  <script src="assets/vendor/xlsx.full.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'"></script>
+  <script src="assets/vendor/jspdf.umd.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'"></script>
+  <script src="assets/vendor/jspdf.plugin.autotable.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'"></script>
+  <script src="assets/vendor/pptxgen.bundle.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'"></script>
+</head>
+<body>
+  <div id="loginGate" class="login-gate">
+    <div class="login-card">
+      <img src="assets/scor-cpgrams.svg" alt="SCoR CPGRAMS" class="login-image">
+      <p class="eyebrow">South Coast Railway</p>
+      <h1 class="login-title">SCoR CPGRAMS</h1>
+      <p class="login-sub">Daily grievance report portal (basic online version)</p>
+      <form id="loginForm" class="login-form">
+        <label class="field">
+          <span>Username</span>
+          <input id="loginUser" type="text" class="text-input" autocomplete="username" placeholder="Enter username" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="loginPass" type="password" class="text-input" autocomplete="current-password" placeholder="Enter password" required>
+        </label>
+        <button type="submit" class="btn primary login-btn">Login</button>
+        <div id="loginStatus" class="status"></div>
+      </form>
+      <p class="login-note">Default login: <b>scor</b> / <b>cpgrams</b> (basic browser access). Upload required links/Excel files after login.</p>
+    </div>
+  </div>
+
+  <div class="app" id="appRoot" style="display:none;">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">South Coast Railway</p>
+        <h1>CPGRAMS Daily Report Generator</h1>
+        <p class="sub">Basic online version: upload required links or Excel files in browser, then generate PDF/PPT.</p>
+      </div>
+      <div class="hero-badge">
+        <div class="badge-label">Report Date</div>
+        <input id="reportDate" type="date" class="date-input">
+        <button id="logoutBtn" class="btn" type="button" style="margin-top:10px;width:100%;">Logout</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="panel">
+        <h2>1. Upload CPGRAMS Excel</h2>
+        <p class="hint">Use the Age Wise Pendency Detail export. The app reads Registration Number, Name, Pending Days, Pending With, and Unit/Division.</p>
+        <label class="file-box">
+          <input id="excelFile" type="file" accept=".xlsx,.xls,.csv">
+          <span id="excelFileName">Choose Excel file</span>
+        </label>
+        <div id="excelStatus" class="status"></div>
+      </section>
+      <section class="panel">
+        <h2>2. Subject Source (2 Google Sheets)</h2>
+        <p class="hint">Full Subject / Brief History is fetched from these two Google Sheets and matched by Registration/Case No. <b>PG</b> and <b>SG</b> are separate boxes to avoid confusion. Click <b>Refresh Subjects</b> after updating sheets.</p>
+        <label class="field" style="margin-bottom:10px;">
+          <span>PG Sheet Link</span>
+          <input id="pgSheetUrl" type="text" class="text-input" placeholder="Paste PG Google Sheet link">
+        </label>
+        <label class="field">
+          <span>SG Sheet Link</span>
+          <input id="sgSheetUrl" type="text" class="text-input" placeholder="Paste SG Google Sheet link">
+        </label>
+        <div style="margin-top:10px;">
+          <button id="fetchSheetBtn" class="btn primary" type="button">Refresh Subjects</button>
+        </div>
+        <div id="sheetStatus" class="status"></div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Report Options</h2>
+        <div class="options">
+          <label class="field">
+            <span>Pending days threshold</span>
+            <input id="threshold" type="number" min="0" value="15" class="text-input">
+          </label>
+          <label class="field">
+            <span>Report title</span>
+            <input id="reportTitle" type="text" class="text-input" value="CPGRAMS cases status SCoR">
+          </label>
+          <label class="field full">
+            <span>CPGRAMS case link template (optional, use {reg} for registration no.)</span>
+            <input id="linkTemplate" type="text" class="text-input" placeholder="https://...{reg}...">
+          </label>
+          <label class="field full">
+            <span>Pending-with units to track (comma separated)</span>
+            <textarea id="unitsInput" class="text-input" rows="3">BZA, GNT, VSKP, GTL, TPTY Workshop, RYPS Workshop, CAO/C, PFA, PCCM, PCOM, PCPO, PCME, PCEE, PCE, PCSTE, PCMD, PCSC, HQ Vigilance</textarea>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Cumulative Status (Formation to Till Date)</h2>
+        <p class="hint">Upload the CPGRAMS Age-wise Pendency / cumulative status Excel. The app will auto-read received, disposed, average disposal time, and pending age buckets.</p>
+        <label class="file-box small" style="margin-bottom:12px;">
+          <input id="cumFile" type="file" accept=".xlsx,.xls,.csv">
+          <span id="cumFileName">Upload cumulative/age-wise pendency Excel</span>
+        </label>
+        <div id="cumStatus" class="status"></div>
+      </section>
+
+      <section class="panel actions-panel">
+        <h2>4. Generate</h2>
+        <p class="hint">Generate the report after uploading Excel. Subjects are matched by Registration Number; unmatched rows will still appear with a blank subject.</p>
+        <div class="actions">
+          <button id="previewBtn" class="btn">Preview Data</button>
+          <button id="pdfBtn" class="btn primary">Download PDF</button>
+          <button id="pptBtn" class="btn primary">Download PPT</button>
+        </div>
+        <div id="actionStatus" class="status"></div>
+      </section>
+    </main>
+
+    <section class="panel summary-panel">
+      <h2>Summary</h2>
+      <div id="summaryCards" class="cards"></div>
+    </section>
+
+    <section class="panel summary-panel" id="reportFirstPage">
+      <h2>CPGRAMS Status - SCoR (First Page Summary)</h2>
+      <div class="muted" id="cumPeriodLabel" style="margin-bottom:10px;"></div>
+      <div id="cumCards" class="cards"></div>
+      <div class="table-wrap" style="margin-top:14px;">
+        <table id="cumTable">
+          <thead>
+            <tr>
+              <th>Received</th><th>Disposed</th><th>Avg Disposal Days</th><th>Pending as on Date</th><th>0-15 Days</th><th>&gt; 15 Days</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel summary-panel">
+      <h2>Pending CPGRAMS Appeals (Department/Division-wise)</h2>
+      <p class="hint">Data is taken from the saved Google Sheet (Sheet1). If browser fetch is blocked, upload the sheet as CSV/Excel.</p>
+      <div class="row" style="margin-bottom:12px;">
+        <textarea id="appealsUrl" class="text-input" rows="2" placeholder="Appeals Google Sheet link"></textarea>
+        <button id="fetchAppealsBtn" class="btn">Fetch Appeals</button>
+      </div>
+      <label class="file-box small" style="margin-bottom:12px;">
+        <input id="appealsFile" type="file" accept=".csv,.xlsx,.xls">
+        <span id="appealsFileName">Or upload appeals CSV/Excel</span>
+      </label>
+      <div id="appealsStatus" class="status"></div>
+      <div class="table-wrap" style="margin-top:14px;">
+        <table id="appealsTable">
+          <thead>
+            <tr>
+              <th>Sl. No</th><th>Division/Dept</th><th>Pending Total</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="table-head">
+        <h2>Pending Cases Preview</h2>
+        <div id="previewMeta" class="muted"></div>
+      </div>
+      <div class="table-wrap">
+        <table id="previewTable">
+          <thead>
+            <tr>
+              <th>S.No</th>
+              <th>Reg No</th>
+              <th>Complainant</th>
+              <th>Brief History / Subject</th>
+              <th>Days</th>
+              <th>Pending With</th>
+              <th>Unit</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <script src="assets/config.js"></script>
+  <script src="assets/data.js"></script>
+  <script src="assets/subjects.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
