@@ -676,8 +676,6 @@
     const filtered = preview
       .filter(r => r.days > threshold && !isClosed(r))
       .sort((a,b) => a.unit.localeCompare(b.unit) || b.days - a.days || a.reg.localeCompare(b.reg));
-    // renumber for report
-    filtered.forEach((r, i) => r.reportSno = i + 1);
     state.previewRows = filtered;
     state.allRows = preview;
 
@@ -688,6 +686,16 @@
       if (!byUnit.has(key)) byUnit.set(key, 0);
       byUnit.set(key, (byUnit.get(key) || 0) + 1);
     }
+
+    // Order the grievance list exactly like the slide-1 "Grievance breakup" unit order,
+    // then by pending days (highest first) within each unit.
+    const breakupOrder = new Map([...byUnit.entries()].filter(([,v]) => v > 0).map(([u], i) => [u.toUpperCase(), i]));
+    const unitRank = (u) => {
+      const key = String(u || '').toUpperCase();
+      return breakupOrder.has(key) ? breakupOrder.get(key) : Number.MAX_SAFE_INTEGER;
+    };
+    filtered.sort((a,b) => unitRank(a.unit) - unitRank(b.unit) || b.days - a.days || a.reg.localeCompare(b.reg));
+    filtered.forEach((r, i) => r.reportSno = i + 1);
 
     const received = parseNumber($('metricReceived')?.value);
     const disposed = parseNumber($('metricDisposed')?.value);
