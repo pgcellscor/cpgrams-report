@@ -920,7 +920,8 @@
       }
       const chunk = state.previewRows.slice(start, end);
       const units = [...new Set(chunk.map(r => String(r.unit || '').trim()).filter(Boolean))];
-      const title = `Grievances > ${s.threshold} days` + (units.length === 1 ? `     ${units[0]}` : '');
+      const unitLabel = units.length ? units.slice(0, 6).join(', ') + (units.length > 6 ? ', ...' : '') : '';
+      const title = `Grievances > ${s.threshold} days` + (unitLabel ? `     ${unitLabel}` : '');
       const head = ['S.No', 'Reg No', "Complainant's", 'Brief History', 'Days', 'Pending']
         .map(t => cell(t, { fontSize: 14, color: headBlue, align: 'center', fontFace: 'Arial', margin: [1, 1, 1, 1] }));
       const body = chunk.map(r => {
