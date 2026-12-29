@@ -758,96 +758,191 @@
     return [parseInt(h.slice(0,2),16) || 0, parseInt(h.slice(2,4),16) || 0, parseInt(h.slice(4,6),16) || 0];
   }
 
+  // Short department label from a "Pending With" value, e.g.
+  // "1. Commercial Branch BZA Divn" -> "Commercial"
+  function shortDeptFromPending(pendingWith) {
+    const txt = String(pendingWith || '').toLowerCase();
+    if (!txt) return '';
+    const rules = [
+      [/commercial|\bcomml\b/, 'Comml'],
+      [/accounts|\baccts?\b/, 'Accounts'],
+      [/engineering|\bengg\b/, 'Engg'],
+      [/electrical|\belectr\b|\belec\b/, 'Electrical'],
+      [/personnel|\bpers\b/, 'Personnel'],
+      [/operating|\boptg\b|operations/, 'Operating'],
+      [/mechanical|\bmech\b/, 'Mechanical'],
+      [/security|\brpf\b|\bgrp\b/, 'Security'],
+      [/carriage repair|\bcrs\b|\bcr shop\b/, 'CRS'],
+      [/locomotive|\bloco\b|\blox\b/, 'Loco'],
+      [/signal.{0,20}telecom|\bs&t\b|\bsig\b|\btelecom\b/, 'S&T'],
+      [/stores|\bstore\b/, 'Stores'],
+      [/vigilance/, 'Vigilance'],
+      [/medical|\bhospital\b/, 'Medical'],
+      [/safety/, 'Safety'],
+      [/finance|budget/, 'Finance'],
+      [/establishment|\bestt\b/, 'Estt'],
+      [/administration|\badmin\b/, 'Admin'],
+      [/construction|\bconstn\b/, 'Constn'],
+      [/public relations/, 'PR'],
+      [/provident fund|\bpf\b/, 'PF'],
+      [/pension/, 'Pension'],
+      [/legal|\blaw\b/, 'Law'],
+      [/catering/, 'Catering'],
+      [/ticket checking|\btte\b/, 'TTE'],
+      [/running|trains?/, 'Trains'],
+      [/civil|works\b/, 'Civil'],
+    ];
+    let best = '', bestPos = Infinity;
+    for (const [re, code] of rules) {
+      const m = re.exec(txt);
+      if (m && m.index < bestPos) { bestPos = m.index; best = code; }
+    }
+    return best;
+  }
+
+  function unitWithDept(r) {
+    const u = String(r.unit || '').trim();
+    const dept = shortDeptFromPending(r.pendingWith);
+    if (dept && u.toUpperCase().includes(dept.toUpperCase())) return u;
+    if (u && dept) return `${u}\n(${dept})`;
+    return u || (dept ? `(${dept})` : '');
+  }
+
   function buildReportSlides(s, c) {
-    const blue = '1F4E79';
-    const softBlue = 'EAF2FB';
-    const softAlt = 'F7FAFD';
-    const baseCell = { fontSize: 11, bold: true, color: blue, fill: softBlue, valign: 'middle', align: 'left', margin: [3, 4, 3, 4] };
-    const cell = (text, opts = {}) => ({ ...baseCell, text: String(text ?? ''), ...opts });
+    const titleBlue = '1F497D';
+    const slide1Blue = '335B94';
+    const headBlue = '2F5496';
+    const bodyBlue = '1F4E79';
+    const red = 'FF0000';
+    const white = 'FFFFFF';
+    const black = '000000';
+    const cell = (text, opts = {}) => ({
+      fontSize: 16, bold: true, color: slide1Blue, fill: white,
+      valign: 'middle', align: 'left', margin: [2, 2, 2, 2], text: String(text ?? ''), ...opts
+    });
     const dateText = fmtDate(s.reportDate);
     const slides = [];
 
-    // Slide 1 - Cumulative status + current pending summary + unit breakup
-    const slide1 = {
-      texts: [
-        { text: `${s.title} as on ${dateText}`, x:0.4, y:0.2, w:12.53, h:0.5, fontSize:24, bold:true, color:blue },
-        { text: c.period, x:0.4, y:0.72, w:12.53, h:0.3, fontSize:12, bold:true, color:blue },
-      ],
-      tables: []
-    };
+    // Slide 1 - Cumulative status + unit breakup (left) and appeals (right), matching the reference PPT
     const disposedText = c.disposedDisplay || `${c.disposed}(${c.dispPct})`;
-    slide1.tables.push({
-      x:0.4, y:1.05, w:12.53, colW:[2.1,2.4,1.8,2.2,2.0,2.03], rowH:0.45, fontSize:11,
-      rows: [
-        ['Received','Disposed','Avg Days','Pending Now','0-15 Days','> 15 Days'].map(t => cell(t, {fill:'D6E4F5', align:'center'})),
-        [c.received, disposedText, c.avg, c.pending, c.d0_15, c.dgt15].map(v => cell(v, {fill:'FFFFFF', align:'center'}))
-      ]
-    });
-    slide1.tables.push({
-      x:0.4, y:2.2, w:5.4, colW:[3.6,1.8], rowH:0.4, fontSize:12,
-      rows: [
-        [cell('Current Pending Status', {align:'center', fill:'D6E4F5'}), cell(dateText, {align:'center', fill:'D6E4F5'})],
-        [cell('Pending as on date', {fill:softBlue}), cell(String(s.pendingTotal || '0'), {align:'center', fill:'FFFFFF'})],
-        [cell(`Pending <= ${s.threshold} days`, {fill:softBlue}), cell(String(s.pendingLE15 || '0'), {align:'center', fill:'FFFFFF'})],
-        [cell(`Pending > ${s.threshold} days`, {fill:'FDE9E9', color:'C00000'}), cell(String(s.pendingGT15 || '0'), {align:'center', fill:'FFF2CC', color:'C00000'})],
-      ]
-    });
-    const unitRows = [[cell('Unit/Division', {fill:'D6E4F5', align:'center'}), cell(`> ${s.threshold} days`, {fill:'D6E4F5', align:'center'})]];
-    let totalGT15 = 0;
-    for (const [u,cv] of s.byUnit.entries()) { if (cv>0) { unitRows.push([cell(u,{fill:softBlue}), cell(String(cv),{fill:'FFFFFF', align:'center'})]); totalGT15 += cv; } }
-    if (unitRows.length > 1) unitRows.push([cell('Total', {fill:'FFF2CC', color:'C00000'}), cell(String(totalGT15), {fill:'FFF2CC', color:'C00000', align:'center'})]);
-    if (unitRows.length <= 1) unitRows.push([cell('No data',{fill:softBlue}), cell('0',{fill:'FFFFFF',align:'center'})]);
-    slide1.texts.push({ text: `Grievance breakup (> ${s.threshold} days):`, x:6.0, y:1.9, w:6.5, h:0.3, fontSize:12, bold:true, color:blue });
-    slide1.tables.push({
-      x:6.0, y:2.2, w:6.93, colW:[4.93,2.0], rowH:0.38, fontSize:11,
-      rows: unitRows
-    });
-    slides.push(slide1);
-
-    // Slide 2 - Pending CPGRAMS Appeals
-    if (state.appeals && state.appeals.length) {
-      const rows = (state.appeals || []).filter(r=>!r.isTotal).sort((a,b)=>b.pending-a.pending||a.division.localeCompare(b.division));
-      const total = (state.appeals||[]).find(r=>r.isTotal);
-      const ahead = ['Sl. No','Division/Dept','Pending Total'].map(t=>cell(t,{bold:true,fill:'1F4E79',color:'FFFFFF',fontSize:12,align:'center'}));
-      const abody = rows.map((r,i) => ([
-        cell(String(i+1), {align:'center', fill: i%2?softAlt:softBlue}),
-        cell(r.division, {align:'left', fill: i%2?softAlt:softBlue}),
-        cell(String(r.pending), {align:'center', fill: i%2?softAlt:softBlue}),
-      ]));
-      if (total) abody.push([cell('',{fill:'FFF2CC'}), cell('Total',{fill:'FFF2CC',align:'left',color:'C00000'}), cell(String(total.pending),{fill:'FFF2CC',align:'center',color:'C00000'})]);
-      slides.push({
-        texts: [{ text: 'Pending CPGRAMS Appeals (Department/Division-wise)', x:0.4, y:0.2, w:12.53, h:0.45, fontSize:24, bold:true, color:blue }],
-        tables: [{ x:0.6, y:0.9, w:12.13, colW:[1.2,7.93,3.0], rowH:0.38, fontSize:12, rows: [ahead, ...abody] }]
-      });
+    const leftRows = [
+      [cell(`SCoR CPGRAMS Position\n${c.period}`, { align: 'center', colspan: 2 })],
+      [cell('Grievance(s) Received'), cell(String(c.received ?? ''), { align: 'center' })],
+      [cell('Grievance(s) Disposed'), cell(disposedText, { align: 'center' })],
+      [cell('Average Disposal Time(Days)'), cell(String(c.avg ?? ''), { align: 'center' })],
+      [cell('Pending as on today'), cell(String(s.pendingTotal || '0'), { align: 'center', color: red })],
+      [cell('Pending < = 15 days'), cell(String(s.pendingLE15 || '0'), { align: 'center' })],
+      [cell(`Unit/Div wise cases pending more than ${s.threshold} days`, { align: 'center', colspan: 2 })],
+      [cell(`Pending more than ${s.threshold} days`, { color: red }), cell(String(s.pendingGT15 || '0'), { align: 'center', color: red })],
+      [cell('Unit/Division', { align: 'center' }), cell(`> ${s.threshold} days`, { align: 'center' })],
+    ];
+    const unitEntries = [...s.byUnit.entries()].filter(([, cv]) => cv > 0);
+    for (const [u, cv] of unitEntries) {
+      leftRows.push([cell(u, { align: 'center', bold: false }), cell(String(cv), { align: 'center', bold: false })]);
+    }
+    if (!unitEntries.length) leftRows.push([cell('No data', { align: 'center', bold: false }), cell('0', { align: 'center', bold: false })]);
+    const leftRowH = Array.from({ length: leftRows.length }, (_, i) => (i === 0 ? 0.614 : (i === 6 ? 0.313 : (i >= 9 ? 0.313 : 0.387))));
+    const leftTotal = leftRowH.reduce((a, b) => a + b, 0);
+    if (leftTotal > 6.8) {
+      const scale = 6.8 / leftTotal;
+      for (let i = 0; i < leftRowH.length; i++) leftRowH[i] = Math.max(0.20, leftRowH[i] * scale);
     }
 
-    // Detail slides - 5 rows per slide so everything stays inside 16:9 margins
-    const chunkSize = 5;
-    const maxRegLen = state.previewRows.reduce((m, r) => Math.max(m, String(r.reg || '').length), 0);
-    const regColW = Math.min(3.1, Math.max(1.9, maxRegLen * 0.095 + 0.22));
-    const fixedCols = 0.45 + 1.35 + 0.55 + 2.05 + 1.45;
-    const subjectColW = Math.max(2.8, 12.73 - fixedCols - regColW);
-    const detailColW = [0.45, regColW, 1.35, subjectColW, 0.55, 2.05, 1.45];
-    for (let i=0; i<state.previewRows.length; i+=chunkSize) {
-      const chunk = state.previewRows.slice(i, i+chunkSize);
-      const head = ['S.No','Reg No','Complainant','Brief History / Subject','Days','Pending With','Unit']
-        .map(t => cell(t, {bold:true, fill:'1F4E79', color:'FFFFFF', align:'center', fontSize:11, valign:'middle'}));
-      const body = chunk.map((r, idx) => {
-        const bg = idx % 2 === 0 ? softBlue : softAlt;
+    const appealsAll = state.appeals || [];
+    const appealRows = appealsAll.filter(r => !r.isTotal).sort((a, b) => b.pending - a.pending || a.division.localeCompare(b.division));
+    const appealTotal = (appealsAll.find(r => r.isTotal) || {}).pending ?? appealRows.reduce((a, r) => a + (Number(r.pending) || 0), 0);
+    const rightRows = [
+      [cell(`${appealTotal} Appeals position over SCOR`, { align: 'center', colspan: 3 })],
+      [cell('S no', { align: 'center' }), cell('Div/Unit', { align: 'center' }), cell('Total Appeals', { align: 'center' })],
+    ];
+    for (let i = 0; i < appealRows.length; i++) {
+      rightRows.push([
+        cell(String(i + 1), { align: 'center', bold: false }),
+        cell(appealRows[i].division, { align: 'center', bold: false }),
+        cell(String(appealRows[i].pending), { align: 'center', bold: false }),
+      ]);
+    }
+    if (!appealRows.length) rightRows.push([cell('', { align: 'center' }), cell('No data', { align: 'center', bold: false }), cell('0', { align: 'center', bold: false })]);
+    rightRows.push([cell('', { align: 'center' }), cell('Total', { align: 'center' }), cell(String(appealTotal), { align: 'center' })]);
+    const rightRowH = Array.from({ length: rightRows.length }, (_, i) => (i === 0 ? 0.588 : 0.30));
+    const rightTotal = rightRowH.reduce((a, b) => a + b, 0);
+    if (rightTotal > 5.9) {
+      const scale = 5.9 / rightTotal;
+      for (let i = 0; i < rightRowH.length; i++) rightRowH[i] = Math.max(0.20, rightRowH[i] * scale);
+    }
+
+    slides.push({
+      texts: [
+        { text: `${s.title} as on ${dateText}`, x: 2.855, y: -0.141, w: 7.623, h: 0.791, fontSize: 24, bold: true, color: titleBlue, align: 'center' },
+      ],
+      tables: [
+        { x: 0.67, y: 0.437, w: 5.997, colW: [3.03, 2.967], rowH: leftRowH, fontSize: 16, border: black, rows: leftRows },
+        { x: 7.894, y: 1.249, w: 4.166, colW: [0.671, 1.438, 2.057], rowH: rightRowH, fontSize: 16, border: black, rows: rightRows },
+      ]
+    });
+
+    // Detail slides - 6 columns matching the reference PPT (Pending = Unit + short department),
+    // dynamically packed up to 10 rows per slide so long subjects stay inside 16:9 margins.
+    const detailColW = [0.539, 2.014, 1.706, 7.024, 0.819, 0.973];
+    const detailX = 0.128, detailY = 0.584, detailW = 13.076;
+    let measureDoc = null;
+    try {
+      measureDoc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: [960, 540] });
+      measureDoc.setFont('helvetica', 'bold'); measureDoc.setFontSize(12);
+    } catch (_) {}
+    const rowValues = (r) => [r.reportSno, r.reg || '', r.name || '', r.subject || '', r.days ?? '', unitWithDept(r)];
+    const estRowPt = (vals) => {
+      let lines = 1;
+      vals.forEach((v, idx) => {
+        let n = 1;
+        const txt = String(v ?? '');
+        if (measureDoc) n = measureDoc.splitTextToSize(txt, Math.max(12, detailColW[idx] * 72 - 6)).length;
+        else {
+          const cpl = Math.max(8, detailColW[idx] * 9);
+          n = txt.split('\n').reduce((a, s) => a + Math.max(1, Math.ceil(s.length / cpl)), 0);
+        }
+        if (n > lines) lines = n;
+      });
+      return Math.max(0.442 * 72, lines * 15.5 + 7);
+    };
+    const rowHeights = state.previewRows.map(r => estRowPt(rowValues(r)));
+    const headerPt = 0.266 * 72;
+    const availPt = (7.5 - detailY - 0.18) * 72;
+    let start = 0;
+    while (start < state.previewRows.length) {
+      let end = start + 1;
+      let rowHPt = rowHeights[start];
+      while (end < state.previewRows.length && (end - start) < 10) {
+        const nextH = Math.max(rowHPt, rowHeights[end]);
+        if (headerPt + (end - start + 1) * nextH > availPt) break;
+        rowHPt = nextH;
+        end++;
+      }
+      const chunk = state.previewRows.slice(start, end);
+      const units = [...new Set(chunk.map(r => String(r.unit || '').trim()).filter(Boolean))];
+      const title = `Grievances > ${s.threshold} days` + (units.length === 1 ? `     ${units[0]}` : '');
+      const head = ['S.No', 'Reg No', "Complainant's", 'Brief History', 'Days', 'Pending']
+        .map(t => cell(t, { fontSize: 14, color: headBlue, align: 'center', fontFace: 'Arial', margin: [1, 1, 1, 1] }));
+      const body = chunk.map(r => {
+        const v = rowValues(r);
         return [
-          cell(r.reportSno, {align:'center', fill:bg, margin:[3,3,3,3]}),
-          cell(r.reg || '', {align:'left', fill:bg, margin:[3,3,3,3]}),
-          cell(r.name || '', {align:'left', fill:bg, margin:[3,3,3,3]}),
-          cell(r.subject || '', {align:'left', fill:bg, margin:[3,3,3,3]}),
-          cell(r.days ?? '', {align:'center', fill:bg, margin:[3,3,3,3]}),
-          cell(r.pendingWith || '', {align:'left', fill:bg, margin:[3,3,3,3]}),
-          cell(r.unit || '', {align:'left', fill:bg, margin:[3,3,3,3]}),
+          cell(v[0], { fontSize: 12, color: bodyBlue, align: 'center', fontFace: 'Arial' }),
+          cell(v[1], { fontSize: 12, color: bodyBlue, align: 'left', fontFace: 'Arial' }),
+          cell(v[2], { fontSize: 12, color: bodyBlue, align: 'left', fontFace: 'Arial' }),
+          cell(v[3], { fontSize: 12, color: bodyBlue, align: 'just', fontFace: 'Arial' }),
+          cell(v[4], { fontSize: 12, color: bodyBlue, align: 'center', fontFace: 'Arial' }),
+          cell(v[5], { fontSize: 12, color: bodyBlue, align: 'center', fontFace: 'Arial' }),
         ];
       });
       slides.push({
-        texts: [{ text: `Grievances > ${s.threshold} days as on ${dateText}`, x:0.3, y:0.15, w:12.73, h:0.45, fontSize:22, bold:true, color:blue }],
-        tables: [{ x:0.3, y:0.7, w:12.73, colW:detailColW, rowH:0.78, fontSize:11, rows: [head, ...body] }]
+        texts: [{ text: title, x: 0.208, y: 0.035, w: 13.076, h: 0.616, fontSize: 20, bold: true, color: titleBlue, align: 'left', underlineFirst: 'Grievances', fontFace: 'Arial' }],
+        tables: [{
+          x: detailX, y: detailY, w: detailW, colW: detailColW,
+          rowH: [headerPt / 72, ...chunk.map(() => rowHPt / 72)],
+          fontSize: 12, border: titleBlue, rows: [head, ...body]
+        }]
       });
+      start = end;
     }
     return slides;
   }
@@ -861,15 +956,23 @@
     for (const def of slides) {
       const sl = pptx.addSlide();
       for (const t of def.texts) {
-        sl.addText(t.text, { x:t.x, y:t.y, w:t.w, h:t.h, fontSize:t.fontSize, bold:t.bold, color:t.color });
+        const common = { x: t.x, y: t.y, w: t.w, h: t.h, fontSize: t.fontSize, bold: t.bold, color: t.color, align: t.align || 'left', fontFace: t.fontFace || 'Arial', margin: 0 };
+        if (t.underlineFirst && t.text.startsWith(t.underlineFirst)) {
+          sl.addText([
+            { text: t.underlineFirst, options: { underline: true } },
+            { text: t.text.slice(t.underlineFirst.length), options: {} }
+          ], common);
+        } else sl.addText(t.text, common);
       }
       for (const tb of def.tables) {
         sl.addTable(tb.rows.map(row => row.map(c => {
-          const options = { ...c }; delete options.text;
+          const options = { ...c };
+          delete options.text;
+          options.fontFace = options.fontFace || 'Arial';
           return { text: c.text, options };
         })), {
-          x:tb.x, y:tb.y, w:tb.w, colW:tb.colW, rowH:tb.rowH, fontSize:tb.fontSize || 11,
-          valign:'middle', border:{pt:1,color:'7A9CC6'}, autoPage:false, margin:[3,4,3,4]
+          x: tb.x, y: tb.y, w: tb.w, colW: tb.colW, rowH: tb.rowH, fontSize: tb.fontSize || 12,
+          fontFace: 'Arial', valign: 'middle', border: { pt: 1, color: tb.border || '1F497D' }, autoPage: false, margin: [2, 2, 2, 2]
         });
       }
     }
@@ -888,42 +991,49 @@
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(t.fontSize);
         doc.setTextColor(...hexRgb(t.color));
-        doc.text(t.text, t.x * PT, t.y * PT + t.fontSize * 0.88);
+        const baseline = t.y * PT + t.fontSize * 0.88;
+        if (t.align === 'center') doc.text(t.text, t.x * PT + t.w * PT / 2, baseline, { align: 'center' });
+        else doc.text(t.text, t.x * PT, baseline);
+        if (t.underlineFirst && t.text.startsWith(t.underlineFirst)) {
+          const uw = doc.getTextWidth(t.underlineFirst);
+          doc.setLineWidth(0.8);
+          doc.line(t.x * PT, baseline + 2, t.x * PT + uw, baseline + 2);
+        }
       }
       for (const tb of def.tables) {
         const xPt = tb.x * PT;
         const wPt = tb.w * PT;
+        const rowHPt = (r) => Array.isArray(tb.rowH) ? (tb.rowH[r] || tb.rowH[0]) : (tb.rowH || 0.4);
         doc.autoTable({
           startY: tb.y * PT,
           margin: { left: xPt, right: pageW - xPt - wPt, top: 0, bottom: 0 },
           tableWidth: wPt,
-          body: tb.rows.map(row => row.map(c => c.text)),
+          body: tb.rows.map(row => row.map(c => c.colspan ? { content: c.text, colSpan: c.colspan } : c.text)),
           theme: 'grid',
           styles: {
-            font: 'helvetica', fontSize: tb.fontSize || 11, fontStyle: 'bold',
-            cellPadding: [3, 4, 3, 4], lineColor: hexRgb('7A9CC6'), lineWidth: 0.7,
-            valign: 'middle', overflow: 'linebreak', minCellHeight: (tb.rowH || 0.4) * PT
+            font: 'helvetica', fontSize: tb.fontSize || 12, fontStyle: 'bold',
+            cellPadding: [2, 2, 2, 2], lineColor: hexRgb(tb.border || '1F497D'), lineWidth: 1,
+            valign: 'middle', overflow: 'linebreak', minCellHeight: rowHPt(0) * PT
           },
           columnStyles: Object.fromEntries(tb.colW.map((cw, i) => [i, { cellWidth: cw * PT }])),
           didParseCell: (data) => {
             const c = tb.rows[data.row.index] && tb.rows[data.row.index][data.column.index];
             if (!c) return;
             const st = data.cell.styles;
-            st.fontSize = c.fontSize || 11;
+            st.fontSize = c.fontSize || tb.fontSize || 12;
             st.fontStyle = c.bold === false ? 'normal' : 'bold';
             st.textColor = hexRgb(c.color);
             st.fillColor = hexRgb(c.fill);
-            st.halign = ['center','right','left'].includes(c.align) ? c.align : 'left';
+            st.halign = ['center', 'right', 'left', 'justify'].includes(c.align) ? c.align : 'left';
             st.valign = c.valign || 'middle';
-            st.minCellHeight = (tb.rowH || 0.4) * PT;
-            if (c.margin) st.cellPadding = c.margin.map(v => v * 0.75);
+            st.minCellHeight = rowHPt(data.row.index) * PT;
+            if (c.margin) st.cellPadding = c.margin;
           }
         });
       }
     });
     doc.save(`CPGRAMS_${fileSafeDate(s.reportDate)}.pdf`);
   }
-
   async function generatePDF() {
     const s = ensurePreview();
     const c = s.cumulative || getCumulative();
